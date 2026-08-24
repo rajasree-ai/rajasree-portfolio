@@ -1,0 +1,155 @@
+<!--
+  =====================================================================
+  STEP A: Unga pwdModal HTML kulla irukra password <input> ku pathila,
+  idha vachu replace pannunga (illa cheratha add pannunga).
+  Existing IDs (pwdModal, pwdError) same ah vachukonga, konjom puthu
+  IDs add pannirukken (otp step kaaga).
+  =====================================================================
+-->
+<div id="pwdModal" class="modal">
+  <div class="modal-content">
+    <h3>🔐 Admin Access</h3>
+
+    <!-- Step 1: Send OTP -->
+    <div id="otpStepSend">
+      <p>Unga registered email-ku oru login code anuppuvom.</p>
+      <button id="sendOtpBtn" onclick="sendOtp()">📩 Send Code to Email</button>
+    </div>
+
+    <!-- Step 2: Enter OTP (hidden until sent) -->
+    <div id="otpStepVerify" style="display:none;">
+      <p>Email-ku anupina 6-digit code ah type pannunga:</p>
+      <input type="text" id="pwdInput" maxlength="6" inputmode="numeric" placeholder="Enter 6-digit code" />
+      <button onclick="checkPwd()">🔓 Unlock</button>
+      <p style="font-size:0.85em;">
+        Code varalaya? <a href="#" onclick="sendOtp(); return false;">Resend</a>
+      </p>
+    </div>
+
+    <p id="pwdError" style="color:red;"></p>
+    <button onclick="closePwdModal()">Cancel</button>
+  </div>
+</div>
+
+<script>
+// =====================================================================
+// STEP B: Unga <script> la irukra checkPwd() / PWD_SALT / PWD_HASH
+// ellathaiyum DELETE pannitu, idha paste pannunga.
+// =====================================================================
+
+let adminMode = false;
+let otpToken = null;      // returned by send-otp, needed to verify
+let sessionToken = null;  // returned by verify-otp, proves admin is logged in
+
+function openPwdModal() {
+  if (adminMode) {
+    lockAdmin();
+    return;
+  }
+  document.getElementById('otpStepSend').style.display = '';
+  document.getElementById('otpStepVerify').style.display = 'none';
+  document.getElementById('pwdError').textContent = '';
+  document.getElementById('pwdModal').classList.add('active');
+}
+
+function closePwdModal() {
+  document.getElementById('pwdModal').classList.remove('active');
+}
+
+async function sendOtp() {
+  const btn = document.getElementById('sendOtpBtn');
+  const errEl = document.getElementById('pwdError');
+  errEl.textContent = '';
+  btn.disabled = true;
+  btn.textContent = 'Sending...';
+
+  try {
+    const res = await fetch('/.netlify/functions/send-otp', { method: 'POST' });
+    const data = await res.json();
+
+    if (!res.ok) {
+      errEl.textContent = '❌ ' + (data.error || 'Could not send code');
+      btn.disabled = false;
+      btn.textContent = '📩 Send Code to Email';
+      return;
+    }
+
+    otpToken = data.token;
+    document.getElementById('otpStepSend').style.display = 'none';
+    document.getElementById('otpStepVerify').style.display = '';
+    setTimeout(() => document.getElementById('pwdInput').focus(), 100);
+  } catch (err) {
+    errEl.textContent = '❌ Network error. Try again.';
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '📩 Send Code to Email';
+  }
+}
+
+async function checkPwd() {
+  const code = document.getElementById('pwdInput').value.trim();
+  const errEl = document.getElementById('pwdError');
+
+  if (!code || !otpToken) {
+    errEl.textContent = '❌ Enter the code first.';
+    return;
+  }
+
+  try {
+    const res = await fetch('/.netlify/functions/verify-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, token: otpToken }),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      errEl.textContent = '❌ ' + (data.error || 'Incorrect code');
+      document.getElementById('pwdInput').value = '';
+      document.getElementById('pwdInput').focus();
+      return;
+    }
+
+    sessionToken = data.sessionToken;
+    adminMode = true;
+    document.body.classList.add('admin-mode');
+    document.getElementById('lockBtn').innerHTML = '🔓 Admin ON — Click to Lock';
+    document.getElementById('lockBtn').style.borderColor = 'var(--accent)';
+    document.getElementById('lockBtn').style.color = 'var(--accent)';
+    document.getElementById('addTechBtn').style.display = 'inline-flex';
+    document.getElementById('adminGuide').style.display = '';
+    closePwdModal();
+    renderAll();
+  } catch (err) {
+    errEl.textContent = '❌ Network error. Try again.';
+  }
+}
+
+function lockAdmin() {
+  adminMode = false;
+  sessionToken = null;
+  otpToken = null;
+  document.body.classList.remove('admin-mode');
+  document.getElementById('lockBtn').innerHTML = '🔒 Admin';
+  document.getElementById('lockBtn').style.borderColor = '';
+  document.getElementById('lockBtn').style.color = '';
+  renderAll();
+}
+
+document.getElementById('pwdModal').addEventListener('click', function (e) {
+  if (e.target === this) closePwdModal();
+});
+
+document.getElementById('adminBar').classList.add('show');
+
+const _origOpenModal = openModal;
+window.openModal = function (section) {
+  if (!adminMode) {
+    openPwdModal();
+    return;
+  }
+  _origOpenModal(section);
+};
+
+renderAll();
+</script>
